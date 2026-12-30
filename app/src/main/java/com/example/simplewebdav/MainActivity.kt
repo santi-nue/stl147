@@ -39,14 +39,14 @@ class MainActivity : Activity() {
         }
 
         val startButton = Button(this).apply {
-            text = "Start server"
+            this.text = "Start server"
             setOnClickListener {
                 requestNotificationPermissionAndStart()
             }
         }
 
         val stopButton = Button(this).apply {
-            text = "Stop server"
+            this.text = "Stop server"
             setOnClickListener {
                 stopService(Intent(this@MainActivity, WebDavService::class.java))
             }
