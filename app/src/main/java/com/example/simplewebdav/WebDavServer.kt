@@ -1,0 +1,217 @@
+package com.example.simplewebdav
+
+import fi.iki.elonen.NanoHTTPD
+import java.io.File
+import java.net.URLDecoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+class WebDavServer(
+    port: Int,
+    private val root: File
+) : NanoHTTPD(port) {
+
+    override fun serve(session: IHTTPSession): Response {
+        val rawPath = URLDecoder.decode(session.uri, "UTF-8").trimStart('/')
+        val target = File(root, rawPath).canonicalFile
+
+        if (!target.path.startsWith(root.canonicalPath)) {
+            return text(Response.Status.FORBIDDEN, "Forbidden")
+        }
+
+        return try {
+            when (session.method) {
+                Method.OPTIONS -> options()
+                Method.GET, Method.HEAD -> get(target, session.method == Method.HEAD)
+                Method.PUT -> put(session, target)
+                Method.DELETE -> delete(target)
+                Method.MKCOL -> mkcol(target)
+                Method.PROPFIND -> propfind(target, session)
+                else -> text(Response.Status.METHOD_NOT_ALLOWED, "Not supported")
+            }
+        } catch (e: Exception) {
+            text(Response.Status.INTERNAL_ERROR, e.message ?: "Internal error")
+        }
+    }
+
+    private fun options(): Response {
+        val response = newFixedLengthResponse(Response.Status.OK, "text/plain", "")
+        response.addHeader("DAV", "1, 2")
+        response.addHeader(
+            "Allow",
+            "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, PROPFIND"
+        )
+        return response
+    }
+
+    private fun get(file: File, headOnly: Boolean): Response {
+        if (!file.exists()) {
+            return text(Response.Status.NOT_FOUND, "Not found")
+        }
+
+        if (file.isDirectory) {
+            return text(Response.Status.OK, "Directory")
+        }
+
+        val length = file.length()
+        val stream = if (headOnly) null else file.inputStream()
+
+        return newFixedLengthResponse(
+            Response.Status.OK,
+            "application/octet-stream",
+            stream,
+            length
+        )
+    }
+
+    /**
+     * Handles WebDAV uploads via HTTP PUT.
+     *
+     * Example:
+     * curl -T photo.jpg http://192.168.1.50:8080/photos/photo.jpg
+     *
+     * This writes to a temporary file first, then renames it, so clients
+     * never see a half-written upload.
+     */
+    private fun put(session: IHTTPSession, file: File): Response {
+        file.parentFile?.mkdirs()
+
+        val tempFile = File(file.parentFile, ".${file.name}.uploading")
+
+        try {
+            session.inputStream.use { input ->
+                tempFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+
+            // Atomic replace when possible
+            if (file.exists()) {
+                file.delete()
+            }
+            val moved = tempFile.renameTo(file)
+
+            if (!moved) {
+                tempFile.copyTo(file, overwrite = true)
+                tempFile.delete()
+            }
+
+            return text(Response.Status.CREATED, "Created")
+        } catch (e: Exception) {
+            tempFile.delete()
+            return text(
+                Response.Status.INTERNAL_ERROR,
+                "Upload failed: ${e.message}"
+            )
+        }
+    }
+
+    private fun delete(file: File): Response {
+        if (!file.exists()) {
+            return text(Response.Status.NOT_FOUND, "Not found")
+        }
+
+        val deleted = if (file.isDirectory) {
+            file.deleteRecursively()
+        } else {
+            file.delete()
+        }
+
+        return if (deleted) {
+            text(Response.Status.NO_CONTENT, "")
+        } else {
+            text(Response.Status.INTERNAL_ERROR, "Delete failed")
+        }
+    }
+
+    private fun mkcol(file: File): Response {
+        return if (file.mkdirs()) {
+            text(Response.Status.CREATED, "Created")
+        } else {
+            text(Response.Status.CONFLICT, "Already exists")
+        }
+    }
+
+    private fun propfind(file: File, session: IHTTPSession): Response {
+        if (!file.exists()) {
+            return text(Response.Status.NOT_FOUND, "Not found")
+        }
+
+        val depth = session.headers["depth"] ?: "1"
+        val entries = mutableListOf(file)
+
+        if (file.isDirectory && depth != "0") {
+            file.listFiles()?.let { entries.addAll(it) }
+        }
+
+        val xml = buildString {
+            append("""<?xml version="1.0" encoding="utf-8"?>""")
+            append("""<D:multistatus xmlns:D="DAV:">""")
+
+            for (entry in entries) {
+                val relative = root.toURI().relativize(entry.toURI()).path
+                val href = "/" + relative +
+                    if (entry.isDirectory && !relative.endsWith("/")) "/" else ""
+
+                append("<D:response>")
+                append("<D:href>").append(escapeXml(href)).append("</D:href>")
+                append("<D:propstat><D:prop>")
+
+                append("<D:displayname>")
+                    .append(escapeXml(entry.name.ifEmpty { "/" }))
+                    .append("</D:displayname>")
+
+                if (entry.isDirectory) {
+                    append("<D:resourcetype><D:collection/></D:resourcetype>")
+                } else {
+                    append("<D:resourcetype/>")
+                    append("<D:getcontentlength>")
+                        .append(entry.length())
+                        .append("</D:getcontentlength>")
+                }
+
+                append("<D:getlastmodified>")
+                    .append(httpDate(entry.lastModified()))
+                    .append("</D:getlastmodified>")
+
+                append("</D:prop>")
+                append("<D:status>HTTP/1.1 200 OK</D:status>")
+                append("</D:propstat>")
+                append("</D:response>")
+            }
+
+            append("</D:multistatus>")
+        }
+
+        val response = newFixedLengthResponse(
+            207,
+            "application/xml; charset=utf-8",
+            xml
+        )
+        response.addHeader("DAV", "1, 2")
+        return response
+    }
+
+    private fun text(status: Response.Status, message: String): Response {
+        return newFixedLengthResponse(status, "text/plain", message)
+    }
+
+    private fun escapeXml(value: String): String {
+        return value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
+
+    private fun httpDate(millis: Long): String {
+        val format = SimpleDateFormat(
+            "EEE, dd MMM yyyy HH:mm:ss z",
+            Locale.US
+        )
+        format.timeZone = TimeZone.getTimeZone("GMT")
+        return format.format(Date(millis))
+    }
+}
