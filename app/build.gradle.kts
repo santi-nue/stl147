@@ -6,11 +6,11 @@ plugins {
 
 
 android {
-    namespace 'com.example.simplewebdav'
+    namespace = "com.example.simplewebdav" 
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.example.simplewebdav"
+        applicationId = "com.example.simplewebdav"
         minSdk 24
         targetSdk 35
         versionCode 1
@@ -36,5 +36,5 @@ android {
 }
 
 dependencies {
-    implementation 'org.nanohttpd:nanohttpd:2.3.1'
+    implementation("org.nanohttpd:nanohttpd:2.3.1") 
 }
