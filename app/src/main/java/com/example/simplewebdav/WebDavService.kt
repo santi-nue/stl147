@@ -1,0 +1,120 @@
+package com.example.simplewebdav
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import java.io.File
+
+class WebDavService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.example.simplewebdav.START"
+        const val ACTION_STOP = "com.example.simplewebdav.STOP"
+
+        private const val CHANNEL_ID = "webdav_server"
+        private const val NOTIFICATION_ID = 1
+        private const val PORT = 8080
+    }
+
+    private var server: WebDavServer? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopServer()
+                stopForegroundCompat()
+                stopSelf()
+            }
+
+            else -> startServer()
+        }
+
+        return START_STICKY
+    }
+
+    private fun startServer() {
+        if (server != null) return
+
+        val root = File(noBackupFilesDir, "webdav").apply { mkdirs() }
+
+        server = WebDavServer(PORT, root).also {
+            it.start(5000, false)
+        }
+
+        startForeground(NOTIFICATION_ID, buildNotification(root))
+    }
+
+    private fun stopServer() {
+        server?.stop()
+        server = null
+    }
+
+    private fun stopForegroundCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+    }
+
+    private fun buildNotification(root: File): Notification {
+        val immutableFlag =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_IMMUTABLE
+            } else {
+                0
+            }
+
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
+        )
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            Notification.Builder(this)
+        }
+
+        return builder
+            .setContentTitle("WebDAV server running")
+            .setContentText("Port $PORT • ${root.absolutePath}")
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setContentIntent(openAppIntent)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "WebDAV server",
+                NotificationManager.IMPORTANCE_LOW
+            )
+
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        stopServer()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
