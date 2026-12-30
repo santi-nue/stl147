@@ -12,15 +12,6 @@ class WebDavServer(
     private val root: File
 ) : NanoHTTPD(port) {
 
-    /**
-     * WebDAV uses HTTP 207 Multi-Status for PROPFIND responses.
-     * NanoHTTPD does not define this status by default, so we create it.
-     */
-    private val multiStatus = object : Response.IStatus {
-        override fun getRequestStatus(): Int = 207
-        override fun getDescription(): String = "Multi-Status"
-    }
-
     override fun serve(session: IHTTPSession): Response {
         val rawPath = URLDecoder.decode(session.uri, "UTF-8").trimStart('/')
         val target = File(root, rawPath).canonicalFile
@@ -55,35 +46,32 @@ class WebDavServer(
         return response
     }
 
-
-private fun get(file: File, headOnly: Boolean): Response {
-    if (!file.exists()) {
-        return text(Response.Status.NOT_FOUND, "Not found")
-    }
-
-    if (file.isDirectory) {
-        if (headOnly) {
-            return newFixedLengthResponse(
-                Response.Status.OK,
-                "text/html; charset=utf-8",
-                ""
-            )
+    private fun get(file: File, headOnly: Boolean): Response {
+        if (!file.exists()) {
+            return text(Response.Status.NOT_FOUND, "Not found")
         }
-        return directoryListing(file)
+
+        if (file.isDirectory) {
+            if (headOnly) {
+                return newFixedLengthResponse(
+                    Response.Status.OK,
+                    "text/html; charset=utf-8",
+                    ""
+                )
+            }
+            return directoryListing(file)
+        }
+
+        val length = file.length()
+        val stream = if (headOnly) null else file.inputStream()
+
+        return newFixedLengthResponse(
+            Response.Status.OK,
+            "application/octet-stream",
+            stream,
+            length
+        )
     }
-
-    val length = file.length()
-    val stream = if (headOnly) null else file.inputStream()
-
-    return newFixedLengthResponse(
-        Response.Status.OK,
-        "application/octet-stream",
-        stream,
-        length
-    )
-}
-
-
 
     /**
      * Handles WebDAV uploads via HTTP PUT.
@@ -205,7 +193,7 @@ private fun get(file: File, headOnly: Boolean): Response {
         }
 
         val response = newFixedLengthResponse(
-            multiStatus,
+            Response.Status.MULTI_STATUS,
             "application/xml; charset=utf-8",
             xml
         )
@@ -213,79 +201,65 @@ private fun get(file: File, headOnly: Boolean): Response {
         return response
     }
 
+    private fun directoryListing(dir: File): Response {
+        val files = dir.listFiles()
+            ?.sortedWith(
+                compareBy<File>({ !it.isDirectory }, { it.name.lowercase() })
+            )
+            ?: emptyList()
+
+        val html = buildString {
+            append("<!doctype html>")
+            append("<html><head><meta charset=\"utf-8\">")
+            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+            append("<title>Index of /${escapeHtml(dir.name)}</title>")
+            append("<style>")
+            append("body{font-family:sans-serif;margin:2rem;}")
+            append("li{margin:8px 0;}")
+            append("small{color:#666;}")
+            append("</style></head><body>")
+            append("<h2>Index of /${escapeHtml(dir.name)}</h2>")
+            append("<ul>")
+
+            for (file in files) {
+                val displayName = if (file.isDirectory) "${file.name}/" else file.name
+
+                val encodedName = java.net.URLEncoder
+                    .encode(file.name, "UTF-8")
+                    .replace("+", "%20")
+
+                val href = encodedName + if (file.isDirectory) "/" else ""
+
+                append("<li>")
+                append("<a href=\"").append(href).append("\">")
+                append(escapeHtml(displayName))
+                append("</a>")
+
+                if (file.isFile) {
+                    append(" <small>(")
+                    append(formatSize(file.length()))
+                    append(")</small>")
+                }
+
+                append("</li>")
+            }
+
+            append("</ul>")
+            append("</body></html>")
+        }
+
+        return newFixedLengthResponse(
+            Response.Status.OK,
+            "text/html; charset=utf-8",
+            html
+        )
+    }
+
     private fun text(status: Response.Status, message: String): Response {
         return newFixedLengthResponse(status, "text/plain", message)
     }
 
-
-
-private fun directoryListing(dir: File): Response {
-    val files = dir.listFiles()
-        ?.sortedWith(
-            compareBy<File>({ !it.isDirectory }, { it.name.lowercase() })
-        )
-        ?: emptyList()
-
-    val html = buildString {
-        append("<!doctype html>")
-        append("<html><head><meta charset=\"utf-8\">")
-        append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-        append("<title>Index of /${escapeHtml(dir.name)}</title>")
-        append("<style>")
-        append("body{font-family:sans-serif;margin:2rem;}")
-        append("li{margin:8px 0;}")
-        append("small{color:#666;}")
-        append("</style></head><body>")
-        append("<h2>Index of /${escapeHtml(dir.name)}</h2>")
-        append("<ul>")
-
-        for (file in files) {
-            val displayName = if (file.isDirectory) "${file.name}/" else file.name
-
-            val encodedName = java.net.URLEncoder
-                .encode(file.name, "UTF-8")
-                .replace("+", "%20")
-
-            val href = encodedName + if (file.isDirectory) "/" else ""
-
-            append("<li>")
-            append("<a href=\"").append(href).append("\">")
-            append(escapeHtml(displayName))
-            append("</a>")
-
-            if (file.isFile) {
-                append(" <small>(")
-                append(formatSize(file.length()))
-                append(")</small>")
-            }
-
-            append("</li>")
-        }
-
-        append("</ul>")
-        append("</body></html>")
-    }
-
-    return newFixedLengthResponse(
-        Response.Status.OK,
-        "text/html; charset=utf-8",
-        html
-    )
-}
-
-
-
-private fun formatSize(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val kb = bytes / 1024.0
-    if (kb < 1024) return String.format(java.util.Locale.US, "%.1f KB", kb)
-    val mb = kb / 1024.0
-    if (mb < 1024) return String.format(java.util.Locale.US, "%.1f MB", mb)
-    val gb = mb / 1024.0
-    return String.format(java.util.Locale.US, "%.1f GB", gb)
-}
-
- private fun   escapeXml(value: String): String {
+    private fun escapeXml(value: String): String {
         return value
             .replace("&", "&amp;")
             .replace("<", "&lt;")
@@ -293,24 +267,30 @@ private fun formatSize(bytes: Long): String {
             .replace("\"", "&quot;")
     }
 
+    private fun escapeHtml(value: String): String {
+        return value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
 
+    private fun formatSize(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024) return String.format(java.util.Locale.US, "%.1f KB", kb)
+        val mb = kb / 1024.0
+        if (mb < 1024) return String.format(java.util.Locale.US, "%.1f MB", mb)
+        val gb = mb / 1024.0
+        return String.format(java.util.Locale.US, "%.1f GB", gb)
+    }
 
-private fun escapeHtml(value: String): String {
-    return value
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-}
-
-
-  private fun httpDate(millis: Long): String {
-    val format = SimpleDateFormat(
-        "EEE, dd MMM yyyy HH:mm:ss z",
-        java.util.Locale.US
-    )
-    format.timeZone = TimeZone.getTimeZone("GMT")
-    return format.format(Date(millis))
-}  
-    
+    private fun httpDate(millis: Long): String {
+        val format = SimpleDateFormat(
+            "EEE, dd MMM yyyy HH:mm:ss z",
+            java.util.Locale.US
+        )
+        format.timeZone = TimeZone.getTimeZone("GMT")
+        return format.format(Date(millis))
+    }
 }
