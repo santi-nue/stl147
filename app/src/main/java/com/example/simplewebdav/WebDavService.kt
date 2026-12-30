@@ -1,5 +1,6 @@
 package com.example.simplewebdav
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import java.io.File
 
 class WebDavService : Service() {
@@ -40,6 +42,29 @@ class WebDavService : Service() {
         }
 
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Schedule a best-effort restart when the user swipes the app away.
+        val restartIntent = Intent(applicationContext, WebDavService::class.java).apply {
+            action = ACTION_START
+        }
+
+        val pendingIntent = PendingIntent.getService(
+            this,
+            1,
+            restartIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
+        alarmManager.set(
+            AlarmManager.ELAPSED_REALTIME,
+            SystemClock.elapsedRealtime() + 1000,
+            pendingIntent
+        )
+
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun startServer() {
@@ -83,6 +108,17 @@ class WebDavService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
         )
 
+        val stopIntent = Intent(this, WebDavService::class.java).apply {
+            action = ACTION_STOP
+        }
+
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            2,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
+        )
+
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -95,6 +131,11 @@ class WebDavService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentIntent(openAppIntent)
             .setOngoing(true)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop server",
+                stopPendingIntent
+            )
             .build()
     }
 
