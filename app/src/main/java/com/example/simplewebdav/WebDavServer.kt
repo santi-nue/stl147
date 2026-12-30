@@ -19,32 +19,32 @@ private val rootDir: File = try {
     root.absoluteFile
 }
 
-    
-    override fun serve(session: IHTTPSession): Response {
-        val rawPath = URLDecoder.decode(session.uri, "UTF-8").trimStart('/')
-        val target = File(root, rawPath).canonicalFile
 
+override fun serve(session: IHTTPSession): Response {
+    val rawPath = URLDecoder.decode(session.uri, "UTF-8").trimStart('/')
 
-val target = File(rootDir, rawPath).canonicalFile
+    // Define target exactly once
+    val target = File(rootDir, rawPath).canonicalFile
 
-if (!isInsideRoot(target)) {
-    return text(Response.Status.FORBIDDEN, "Forbidden")
-}
-        
-        return try {
-            when (session.method) {
-                Method.OPTIONS -> options()
-                Method.GET, Method.HEAD -> get(target, session.method == Method.HEAD)
-                Method.PUT -> put(session, target)
-                Method.DELETE -> delete(target)
-                Method.MKCOL -> mkcol(target)
-                Method.PROPFIND -> propfind(target, session)
-                else -> text(Response.Status.METHOD_NOT_ALLOWED, "Not supported")
-            }
-        } catch (e: Exception) {
-            text(Response.Status.INTERNAL_ERROR, e.message ?: "Internal error")
-        }
+    if (!isInsideRoot(target)) {
+        return text(Response.Status.FORBIDDEN, "Forbidden")
     }
+
+    return try {
+        when (session.method) {
+            Method.OPTIONS -> options()
+            Method.GET, Method.HEAD -> get(target, session.method == Method.HEAD)
+            Method.PUT -> put(session, target)
+            Method.DELETE -> delete(target)
+            Method.MKCOL -> mkcol(target)
+            Method.PROPFIND -> propfind(target, session)
+            else -> text(Response.Status.METHOD_NOT_ALLOWED, "Not supported")
+        }
+    } catch (e: Exception) {
+        text(Response.Status.INTERNAL_ERROR, e.message ?: "Internal error")
+    }
+}
+
 
     private fun options(): Response {
         val response = newFixedLengthResponse(Response.Status.OK, "text/plain", "")
