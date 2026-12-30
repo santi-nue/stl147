@@ -7,8 +7,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import java.io.File
 
@@ -24,6 +26,8 @@ class WebDavService : Service() {
     }
 
     private var server: WebDavServer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -76,12 +80,49 @@ class WebDavService : Service() {
             it.start(5000, false)
         }
 
+        acquireLocks()
         startForeground(NOTIFICATION_ID, buildNotification(root))
     }
 
     private fun stopServer() {
+        releaseLocks()
         server?.stop()
         server = null
+    }
+
+    private fun acquireLocks() {
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+
+        wakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "SimpleWebDav::ServerWakeLock"
+        ).apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+
+        val wifiManager = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+
+        @Suppress("DEPRECATION")
+        wifiLock = wifiManager.createWifiLock(
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+            "SimpleWebDav::WifiLock"
+        ).apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    private fun releaseLocks() {
+        wakeLock?.let {
+            if (it.isHeld) it.release()
+        }
+        wakeLock = null
+
+        wifiLock?.let {
+            if (it.isHeld) it.release()
+        }
+        wifiLock = null
     }
 
     private fun stopForegroundCompat() {
