@@ -108,6 +108,17 @@ class WebDavService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
         )
 
+        val stopIntent = Intent(this, WebDavService::class.java).apply {
+            action = ACTION_STOP
+        }
+
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            2,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag
+        )
+
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -120,6 +131,11 @@ class WebDavService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentIntent(openAppIntent)
             .setOngoing(true)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop server",
+                stopPendingIntent
+            )
             .build()
     }
 
