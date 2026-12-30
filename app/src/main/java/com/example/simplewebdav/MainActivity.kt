@@ -17,9 +17,9 @@ class MainActivity : Activity() {
         //val root = File(noBackupFilesDir, "webdav").apply { mkdirs() }
 
         //val root = noBackupFilesDir.apply { mkdirs() }
-val root = File(noBackupFilesDir, "webdav")
-    .apply { mkdirs() }
-    .canonicalFile
+
+        val root = File(noBackupFilesDir, "webdav").apply { mkdirs() }
+    
 
         server = WebDavServer(8080, root).also {
              it.start(5000, false)
