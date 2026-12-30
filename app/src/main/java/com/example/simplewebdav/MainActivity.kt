@@ -21,7 +21,7 @@ class MainActivity : Activity() {
 
         val root = File(noBackupFilesDir, "webdav").apply { mkdirs() }
 
-        val text = TextView(this).apply {
+        val statusText = TextView(this).apply {
             textSize = 18f
             setPadding(48, 48, 48, 24)
             text = """
@@ -56,7 +56,7 @@ class MainActivity : Activity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(48, 48, 48, 48)
-                addView(text)
+                addView(statusText)
                 addView(startButton)
                 addView(stopButton)
             }
