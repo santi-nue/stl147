@@ -82,39 +82,60 @@ class WebDavServer(
      * Writes to a temporary file first, then renames it, so clients
      * never see a half-written upload.
      */
-    private fun put(session: IHTTPSession, file: File): Response {
-        file.parentFile?.mkdirs()
+    
 
-        val tempFile = File(file.parentFile, ".${file.name}.uploading")
 
-        try {
-            session.inputStream.use { input ->
-                tempFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
-            }
+private fun put(session: IHTTPSession, file: File): Response {
+    file.parentFile?.mkdirs()
 
-            if (file.exists()) {
-                file.delete()
-            }
+    val tempFile = File(file.parentFile, ".${file.name}.uploading")
 
-            val moved = tempFile.renameTo(file)
+    try {
+        // Let NanoHTTPD consume the request body safely
+        val body = HashMap<String, String>()
+        session.parseBody(body)
 
-            if (!moved) {
-                tempFile.copyTo(file, overwrite = true)
-                tempFile.delete()
-            }
+        val uploadedPath = body["content"]
+            ?: return text(
+                Response.Status.BAD_REQUEST,
+                "Missing upload body"
+            )
 
-            return text(Response.Status.CREATED, "Created")
-        } catch (e: Exception) {
-            tempFile.delete()
+        val uploadedFile = File(uploadedPath)
+
+        if (!uploadedFile.exists()) {
             return text(
                 Response.Status.INTERNAL_ERROR,
-                "Upload failed: ${e.message}"
+                "Uploaded body not found"
             )
         }
-    }
 
+        uploadedFile.copyTo(tempFile, overwrite = true)
+        uploadedFile.delete()
+
+        if (file.exists()) {
+            file.delete()
+        }
+
+        val moved = tempFile.renameTo(file)
+        if (!moved) {
+            tempFile.copyTo(file, overwrite = true)
+            tempFile.delete()
+        }
+
+        return text(Response.Status.CREATED, "Created")
+    } catch (e: Exception) {
+        tempFile.delete()
+        return text(
+            Response.Status.INTERNAL_ERROR,
+            "Upload failed: ${e.message}"
+        )
+    }
+}
+
+
+
+    
     private fun delete(file: File): Response {
         if (!file.exists()) {
             return text(Response.Status.NOT_FOUND, "Not found")
