@@ -12,15 +12,25 @@ class WebDavServer(
     private val root: File
 ) : NanoHTTPD(port) {
 
+
+private val rootDir: File = try {
+    root.canonicalFile
+} catch (e: Exception) {
+    root.absoluteFile
+}
+
+    
     override fun serve(session: IHTTPSession): Response {
         val rawPath = URLDecoder.decode(session.uri, "UTF-8").trimStart('/')
         val target = File(root, rawPath).canonicalFile
 
-        // Prevent path traversal outside the shared folder
-        if (!target.path.startsWith(root.canonicalPath)) {
-            return text(Response.Status.FORBIDDEN, "Forbidden")
-        }
 
+val target = File(rootDir, rawPath).canonicalFile
+
+if (!isInsideRoot(target)) {
+    return text(Response.Status.FORBIDDEN, "Forbidden")
+}
+        
         return try {
             when (session.method) {
                 Method.OPTIONS -> options()
@@ -191,8 +201,10 @@ private fun propfind(file: File, session: IHTTPSession): Response {
         file.listFiles()?.let { entries.addAll(it) }
     }
 
-    val rootPath = root.canonicalPath
+    // val rootPath = root.canonicalPath
+    val rootPath = rootDir.path
 
+    
     val xml = buildString {
         append("""<?xml version="1.0" encoding="utf-8"?>""")
         append("""<D:multistatus xmlns:D="DAV:">""")
@@ -346,4 +358,14 @@ private fun propfind(file: File, session: IHTTPSession): Response {
         format.timeZone = TimeZone.getTimeZone("GMT")
         return format.format(Date(millis))
     }
+
+
+private fun isInsideRoot(file: File): Boolean {
+    val rootPath = rootDir.path
+    return file.path == rootPath ||
+        file.path.startsWith(rootPath + File.separator)
+}
+
+
+    
 }
