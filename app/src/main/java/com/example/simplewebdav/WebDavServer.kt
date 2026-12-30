@@ -134,25 +134,38 @@ private fun put(session: IHTTPSession, file: File): Response {
 }
 
 
-
-    
-    private fun delete(file: File): Response {
-        if (!file.exists()) {
-            return text(Response.Status.NOT_FOUND, "Not found")
-        }
-
-        val deleted = if (file.isDirectory) {
-            file.deleteRecursively()
-        } else {
-            file.delete()
-        }
-
-        return if (deleted) {
-            text(Response.Status.NO_CONTENT, "")
-        } else {
-            text(Response.Status.INTERNAL_ERROR, "Delete failed")
-        }
+private fun delete(file: File): Response {
+    if (!file.exists()) {
+        // Deleting something already gone is still a success for WebDAV
+        val response = newFixedLengthResponse(
+            Response.Status.NO_CONTENT,
+            "text/plain",
+            ""
+        )
+        response.addHeader("Content-Length", "0")
+        return response
     }
+
+    val deleted = if (file.isDirectory) {
+        file.deleteRecursively()
+    } else {
+        file.delete()
+    }
+
+    return if (deleted) {
+        // Windows WebDAV handles 200 better than 204 here
+        val response = newFixedLengthResponse(
+            Response.Status.OK,
+            "text/plain",
+            ""
+        )
+        response.addHeader("Content-Length", "0")
+        response
+    } else {
+        text(Response.Status.INTERNAL_ERROR, "Delete failed")
+    }
+}
+    
 
     private fun mkcol(file: File): Response {
         return if (file.mkdirs()) {
