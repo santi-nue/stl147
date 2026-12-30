@@ -16,8 +16,10 @@ class MainActivity : Activity() {
         // /data/user/0/<package>/no_backup/webdav
         //val root = File(noBackupFilesDir, "webdav").apply { mkdirs() }
 
-        val root = noBackupFilesDir.apply { mkdirs() }
-
+        //val root = noBackupFilesDir.apply { mkdirs() }
+val root = File(noBackupFilesDir, "webdav")
+    .apply { mkdirs() }
+    .canonicalFile
 
         server = WebDavServer(8080, root).also {
              it.start(5000, false)
