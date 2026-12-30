@@ -13,10 +13,20 @@ class WebDavServer(
     private val root: File
 ) : NanoHTTPD(port) {
 
+    /**
+     * WebDAV uses HTTP 207 Multi-Status for PROPFIND responses.
+     * NanoHTTPD does not define this status by default, so we create it.
+     */
+    private val multiStatus = object : Response.IStatus {
+        override fun getRequestStatus(): Int = 207
+        override fun getDescription(): String = "Multi-Status"
+    }
+
     override fun serve(session: IHTTPSession): Response {
         val rawPath = URLDecoder.decode(session.uri, "UTF-8").trimStart('/')
         val target = File(root, rawPath).canonicalFile
 
+        // Prevent path traversal outside the shared folder
         if (!target.path.startsWith(root.canonicalPath)) {
             return text(Response.Status.FORBIDDEN, "Forbidden")
         }
@@ -72,7 +82,7 @@ class WebDavServer(
      * Example:
      * curl -T photo.jpg http://192.168.1.50:8080/photos/photo.jpg
      *
-     * This writes to a temporary file first, then renames it, so clients
+     * Writes to a temporary file first, then renames it, so clients
      * never see a half-written upload.
      */
     private fun put(session: IHTTPSession, file: File): Response {
@@ -87,10 +97,10 @@ class WebDavServer(
                 }
             }
 
-            // Atomic replace when possible
             if (file.exists()) {
                 file.delete()
             }
+
             val moved = tempFile.renameTo(file)
 
             if (!moved) {
@@ -186,7 +196,7 @@ class WebDavServer(
         }
 
         val response = newFixedLengthResponse(
-            207,
+            multiStatus,
             "application/xml; charset=utf-8",
             xml
         )
