@@ -22,12 +22,12 @@
             </intent-filter>
         </activity>
 
-<service
+
+    <service
     android:name=".WebDavService"
     android:exported="false"
-    android:foregroundServiceType="dataSync" />
-
-        
+    android:stopWithTask="false"
+    android:foregroundServiceType="dataSync" />    
 
     </application>
 </manifest>
