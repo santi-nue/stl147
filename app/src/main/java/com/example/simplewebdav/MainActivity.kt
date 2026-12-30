@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
 
@@ -14,20 +16,11 @@ class MainActivity : Activity() {
 
         val root = File(noBackupFilesDir, "webdav").apply { mkdirs() }
 
-        // Start the WebDAV foreground service
-        val serviceIntent = Intent(this, WebDavService::class.java).apply {
-            action = WebDavService.ACTION_START
-        }
+        startWebDavService()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent)
-        } else {
-            startService(serviceIntent)
-        }
-
-        val text = TextView(this).apply {
+        val statusText = TextView(this).apply {
             textSize = 18f
-            setPadding(48, 48, 48, 48)
+            setPadding(48, 48, 48, 24)
             text = """
                 WebDAV server running
 
@@ -42,6 +35,40 @@ class MainActivity : Activity() {
             """.trimIndent()
         }
 
-        setContentView(text)
+        val stopButton = Button(this).apply {
+            text = "Stop WebDAV server"
+            setOnClickListener {
+                stopWebDavService()
+            }
+        }
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(statusText)
+            addView(stopButton)
+        }
+
+        setContentView(layout)
+    }
+
+    private fun startWebDavService() {
+        val intent = Intent(this, WebDavService::class.java).apply {
+            action = WebDavService.ACTION_START
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
+
+    private fun stopWebDavService() {
+        val intent = Intent(this, WebDavService::class.java).apply {
+            action = WebDavService.ACTION_STOP
+        }
+
+        // Use startService(), not startForegroundService(), for ACTION_STOP.
+        startService(intent)
     }
 }
