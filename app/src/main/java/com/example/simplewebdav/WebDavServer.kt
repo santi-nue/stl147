@@ -5,9 +5,7 @@ import java.io.File
 import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import java.util.TimeZone
-import java.util.Locale
 
 class WebDavServer(
     port: Int,
@@ -276,15 +274,26 @@ private fun directoryListing(dir: File): Response {
 }
 
 
+
 private fun formatSize(bytes: Long): String {
     if (bytes < 1024) return "$bytes B"
     val kb = bytes / 1024.0
-    if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb)
+    if (kb < 1024) return String.format(java.util.Locale.US, "%.1f KB", kb)
     val mb = kb / 1024.0
-    if (mb < 1024) return String.format(Locale.US, "%.1f MB", mb)
+    if (mb < 1024) return String.format(java.util.Locale.US, "%.1f MB", mb)
     val gb = mb / 1024.0
-    return String.format(Locale.US, "%.1f GB", gb)
+    return String.format(java.util.Locale.US, "%.1f GB", gb)
 }
+
+ private fun   escapeXml(value: String): String {
+        return value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+    }
+
+
 
 private fun escapeHtml(value: String): String {
     return value
@@ -295,15 +304,13 @@ private fun escapeHtml(value: String): String {
 }
 
 
+  private fun httpDate(millis: Long): String {
+    val format = SimpleDateFormat(
+        "EEE, dd MMM yyyy HH:mm:ss z",
+        java.util.Locale.US
+    )
+    format.timeZone = TimeZone.getTimeZone("GMT")
+    return format.format(Date(millis))
+}  
     
-    
-
-    private fun httpDate(millis: Long): String {
-        val format = SimpleDateFormat(
-            "EEE, dd MMM yyyy HH:mm:ss z",
-            Locale.US
-        )
-        format.timeZone = TimeZone.getTimeZone("GMT")
-        return format.format(Date(millis))
-    }
 }
