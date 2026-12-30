@@ -17,11 +17,12 @@ class MainActivity : Activity() {
         //val root = File(noBackupFilesDir, "webdav").apply { mkdirs() }
 
         val root = noBackupFilesDir.apply { mkdirs() }
-        
-        server = WebDavServer(8080, root).also {
-            it.start(WebDavServer.SOCKET_READ_TIMEOUT, false)
-        }
 
+
+        server = WebDavServer(8080, root).also {
+             it.start(5000, false)
+        }
+        
         val text = TextView(this).apply {
             textSize = 18f
             setPadding(48, 48, 48, 48)
