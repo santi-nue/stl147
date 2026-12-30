@@ -174,67 +174,86 @@ private fun delete(file: File): Response {
             text(Response.Status.CONFLICT, "Already exists")
         }
     }
+    
 
-    private fun propfind(file: File, session: IHTTPSession): Response {
-        if (!file.exists()) {
-            return text(Response.Status.NOT_FOUND, "Not found")
-        }
 
-        val depth = session.headers["depth"] ?: "1"
-        val entries = mutableListOf(file)
+    
 
-        if (file.isDirectory && depth != "0") {
-            file.listFiles()?.let { entries.addAll(it) }
-        }
-
-        val xml = buildString {
-            append("""<?xml version="1.0" encoding="utf-8"?>""")
-            append("""<D:multistatus xmlns:D="DAV:">""")
-
-            for (entry in entries) {
-                val relative = root.toURI().relativize(entry.toURI()).path
-                val href = "/" + relative +
-                    if (entry.isDirectory && !relative.endsWith("/")) "/" else ""
-
-                append("<D:response>")
-                append("<D:href>").append(escapeXml(href)).append("</D:href>")
-                append("<D:propstat><D:prop>")
-
-                append("<D:displayname>")
-                    .append(escapeXml(entry.name.ifEmpty { "/" }))
-                    .append("</D:displayname>")
-
-                if (entry.isDirectory) {
-                    append("<D:resourcetype><D:collection/></D:resourcetype>")
-                } else {
-                    append("<D:resourcetype/>")
-                    append("<D:getcontentlength>")
-                        .append(entry.length())
-                        .append("</D:getcontentlength>")
-                }
-
-                append("<D:getlastmodified>")
-                    .append(httpDate(entry.lastModified()))
-                    .append("</D:getlastmodified>")
-
-                append("</D:prop>")
-                append("<D:status>HTTP/1.1 200 OK</D:status>")
-                append("</D:propstat>")
-                append("</D:response>")
-            }
-
-            append("</D:multistatus>")
-        }
-
-        val response = newFixedLengthResponse(
-            Response.Status.MULTI_STATUS,
-            "application/xml; charset=utf-8",
-            xml
-        )
-        response.addHeader("DAV", "1, 2")
-        return response
+private fun propfind(file: File, session: IHTTPSession): Response {
+    if (!file.exists()) {
+        return text(Response.Status.NOT_FOUND, "Not found")
     }
 
+    val depth = session.headers["depth"] ?: "1"
+    val entries = mutableListOf(file)
+
+    if (file.isDirectory && depth != "0") {
+        file.listFiles()?.let { entries.addAll(it) }
+    }
+
+    val rootPath = root.canonicalPath
+
+    val xml = buildString {
+        append("""<?xml version="1.0" encoding="utf-8"?>""")
+        append("""<D:multistatus xmlns:D="DAV:">""")
+
+        for (entry in entries) {
+            val entryPath = entry.canonicalPath
+
+            val relative = entryPath
+                .removePrefix(rootPath)
+                .trimStart(File.separatorChar)
+                .replace(File.separatorChar, '/')
+
+            val href = if (relative.isEmpty()) {
+                "/"
+            } else {
+                "/$relative" + if (entry.isDirectory) "/" else ""
+            }
+
+            append("<D:response>")
+            append("<D:href>").append(escapeXml(href)).append("</D:href>")
+            append("<D:propstat><D:prop>")
+
+            append("<D:displayname>")
+                .append(escapeXml(entry.name.ifEmpty { "/" }))
+                .append("</D:displayname>")
+
+            if (entry.isDirectory) {
+                append("<D:resourcetype><D:collection/></D:resourcetype>")
+            } else {
+                append("<D:resourcetype/>")
+                append("<D:getcontentlength>")
+                    .append(entry.length())
+                    .append("</D:getcontentlength>")
+            }
+
+            append("<D:getlastmodified>")
+                .append(httpDate(entry.lastModified()))
+                .append("</D:getlastmodified>")
+
+            append("</D:prop>")
+            append("<D:status>HTTP/1.1 200 OK</D:status>")
+            append("</D:propstat>")
+            append("</D:response>")
+        }
+
+        append("</D:multistatus>")
+    }
+
+    val response = newFixedLengthResponse(
+        Response.Status.MULTI_STATUS,
+        "application/xml; charset=utf-8",
+        xml
+    )
+    response.addHeader("DAV", "1, 2")
+    return response
+}
+
+
+
+
+    
     private fun directoryListing(dir: File): Response {
         val files = dir.listFiles()
             ?.sortedWith(
