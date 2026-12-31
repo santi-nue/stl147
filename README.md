@@ -1,3 +1,5 @@
+see noservice branch for one easy version without service
+
 # SimpleWebDav
 
 A minimal Android WebDAV server built with Kotlin and NanoHTTPD. It serves files from the app's private `noBackupFilesDir`, supports browser-based directory listings, and allows uploads and downloads over a local Wi-Fi network.
